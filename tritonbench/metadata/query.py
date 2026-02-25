@@ -24,7 +24,7 @@ def _has_meaningful_baseline(op: str, baseline_metadata: Dict[str, Any], kernel_
     )
 
 
-def get_metric_args(op: str, required_metrics: List[str]) -> List[str]:
+def get_metric_args(op: str, required_metrics: List[str], kernel_metadata: Dict[str, Any]) -> str:
     valid_metrics = []
     # do basic sanity checks
     # only add tflops/flops/speedup if the op supports it
@@ -34,13 +34,12 @@ def get_metric_args(op: str, required_metrics: List[str]) -> List[str]:
             valid_metrics.append("tflops")
     if "speedup" in required_metrics:
         baseline_metadata = load_metadata(BASELINE_OPS_PATH)
-        if _has_meaningful_baseline(op, baseline_metadata):
+        if _has_meaningful_baseline(op, baseline_metadata, kernel_metadata):
             valid_metrics.append("speedup")
-    required_metrics.remove("tflops")
-    required_metrics.remove("flops")
-    required_metrics.remove("speedup")
+    special_metrics = ["flops", "tflops", "speedup"]
+    required_metrics = [m for m in required_metrics if m not in special_metrics]
     valid_metrics.extend(required_metrics)
-    return valid_metrics
+    return "--metrics " + ",".join(valid_metrics)
 
 
 def get_benchmark_dtype(op_name: str, runtime_dtype: str | None = None):
@@ -92,18 +91,18 @@ def get_benchmark_config_with_tags(
         backend_names_with_tags = [b for b in backend_with_wanted_tags]
         if not backend_names_with_tags:
             continue
-        dtype_prefix = dtype[op] if op in dtype and dtype[op] not in SKIP_DTYPE else ""
-        benchmark_prefix = f"{dtype_prefix}_{op}"
+        dtype_prefix = f"{dtype[op]}_" if op in dtype and dtype[op] not in SKIP_DTYPE else ""
+        benchmark_prefix = f"{dtype_prefix}{op}"
         benchmark_name = f"{benchmark_prefix}_fwd"
         result_dict[benchmark_name] = {}
-        metric_args = get_metric_args(op, metrics) if metrics else ""
+        metric_args = get_metric_args(op, metrics, kernel_metadata=operators) if metrics else ""
         result_dict[benchmark_name]["args"] = " ".join(
             ["--op", op, "--only"] + [",".join(backend_names_with_tags)]
-        ) + metric_args
+        ) + " " + metric_args
         if with_backwards and op in backwards:
             benchmark_name = f"{benchmark_prefix}_bwd"
             result_dict[benchmark_name] = {}
             result_dict[benchmark_name]["args"] = " ".join(
                 ["--op", op, "--only"] + [",".join(backend_names_with_tags), "--bwd"]
-            ) + metric_args
+            ) + " " + metric_args
     return result_dict
